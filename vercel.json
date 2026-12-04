@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "builds": [
+    { "src": "/*.go", "use": "@vercel/go" },
+    { "src": "frontend/*", "use": "@vercel/static" }
+  ],
+  "routes": [
+    { "src": "/api/(.*)", "dest": "/api/index.go" },
+    { "src": "/(.*)", "dest": "/frontend/index.html" }
+  ]
+}
