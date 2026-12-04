@@ -156,9 +156,40 @@ func geminiListModels(apiKey string) ([]string, error) {
 	return out, nil
 }
 
-func HandleChat(w http.ResponseWriter, r *http.Request) {
+func Handler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
+	path := r.URL.Path
+	if !strings.HasPrefix(path, "/api/") {
+		http.NotFound(w, r)
+		return
+	}
+
+	switch {
+	case path == "/api/schemas":
+		if r.Method != http.MethodGet {
+			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
+		schemasHandler(w, r)
+	case path == "/api/chat":
+		if r.Method != http.MethodPost {
+			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
+		chatHandler(w, r)
+	case path == "/api/models":
+		if r.Method != http.MethodGet {
+			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
+		modelsHandler(w, r)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func chatHandler(w http.ResponseWriter, r *http.Request) {
 	var req ChatRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid request"}`, http.StatusBadRequest)
@@ -196,9 +227,7 @@ func HandleChat(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func HandleSchemas(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
+func schemasHandler(w http.ResponseWriter, r *http.Request) {
 	dbURL := os.Getenv("NEON_DATABASE_URL")
 	if dbURL == "" {
 		http.Error(w, `{"error":"NEON_DATABASE_URL not configured"}`, http.StatusBadRequest)
@@ -233,9 +262,7 @@ func HandleSchemas(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func HandleModels(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
+func modelsHandler(w http.ResponseWriter, r *http.Request) {
 	apiKey := apiKeyForRequest(r)
 	if apiKey == "" {
 		json.NewEncoder(w).Encode(ModelsResponse{
@@ -255,33 +282,4 @@ func HandleModels(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(ModelsResponse{
 		Models: models,
 	})
-}
-
-func Handler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	path := r.URL.Path
-	if !strings.HasPrefix(path, "/api/") {
-		http.NotFound(w, r)
-		return
-	}
-
-	switch {
-	case path == "/api/schemas":
-		HandleSchemas(w, r)
-	case path == "/api/chat":
-		if r.Method != http.MethodPost {
-			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
-			return
-		}
-		HandleChat(w, r)
-	case path == "/api/models":
-		if r.Method != http.MethodGet {
-			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
-			return
-		}
-		HandleModels(w, r)
-	default:
-		http.NotFound(w, r)
-	}
 }
