@@ -1,4 +1,4 @@
-module datapintar
+module apihandler
 
 go 1.25.0
 

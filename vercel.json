@@ -7,5 +7,9 @@
   "routes": [
     { "src": "/api/(.*)", "dest": "/api/index.go" },
     { "src": "/(.*)", "dest": "/frontend/index.html" }
-  ]
+  ],
+  "env": {
+    "GEMINI_API_KEY": "",
+    "GEMINI": ""
+  }
 }

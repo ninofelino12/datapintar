@@ -1,0 +1,6 @@
+.vercel
+env.txt
+.env
+.env.local
+.env.*
+*.env
