@@ -795,12 +795,29 @@ func helpReply(schemas []string, dbURL string) CommandReply {
 
 
 func schemasReply() CommandReply {
-	schemas, err := commandSchemaList(nil)
+	dbURL := os.Getenv("NEON_DATABASE_URL")
+	if dbURL == "" {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Database tidak tersedia",
+			Text:  "NEON_DATABASE_URL belum dikonfigurasi.",
+		}
+	}
+	db, err := sql.Open("postgres", dbURL)
+	if err != nil {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Gagal koneksi",
+			Text:  fmt.Sprintf("Gagal terhubung ke database: %v", err),
+		}
+	}
+	defer db.Close()
+	schemas, err := commandSchemaList(db)
 	if err != nil || len(schemas) == 0 {
 		return CommandReply{
 			Kind:  "text",
 			Title: "Schema tidak tersedia",
-			Text:  "Tidak ada schema yang ditemukan atau database tidak tersedia.",
+			Text:  "Tidak ada schema yang ditemukan.",
 		}
 	}
 	var b strings.Builder
@@ -834,12 +851,29 @@ func schemaReply(parts []string, schema string) CommandReply {
 			Text:  "Mohon tuliskan nama schema setelah /schema.",
 		}
 	}
-	schemas, err := commandSchemaList(nil)
+	dbURL := os.Getenv("NEON_DATABASE_URL")
+	if dbURL == "" {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Database tidak tersedia",
+			Text:  "NEON_DATABASE_URL belum dikonfigurasi.",
+		}
+	}
+	db, err := sql.Open("postgres", dbURL)
+	if err != nil {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Gagal koneksi",
+			Text:  fmt.Sprintf("Gagal terhubung ke database: %v", err),
+		}
+	}
+	defer db.Close()
+	schemas, err := commandSchemaList(db)
 	if err != nil || len(schemas) == 0 {
 		return CommandReply{
 			Kind:  "text",
 			Title: "Schema tidak tersedia",
-			Text:  "Tidak ada schema yang ditemukan atau database tidak tersedia.",
+			Text:  "Tidak ada schema yang ditemukan.",
 		}
 	}
 	for _, s := range schemas {
