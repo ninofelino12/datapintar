@@ -51,6 +51,57 @@
             background: rgba(255,255,255,0.2);
             color: white;
         }
+        .settings {
+            margin-top: 15px;
+            padding: 15px;
+            background: rgba(255,255,255,0.15);
+            border-radius: 12px;
+        }
+        .settings label {
+            display: block;
+            margin: 8px 0 4px;
+            font-weight: 500;
+            color: white;
+            font-size: 14px;
+        }
+        .settings input {
+            width: 100%;
+            padding: 8px 10px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            background: rgba(255,255,255,0.25);
+            color: white;
+        }
+        .settings .row {
+            display: flex;
+            gap: 8px;
+        }
+        .settings .row input {
+            flex: 1;
+        }
+        .settings button {
+            margin-top: 10px;
+            padding: 8px 14px;
+            background: rgba(255,255,255,0.25);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .settings button:hover {
+            background: rgba(255,255,255,0.4);
+        }
+        .status-msg {
+            margin-top: 8px;
+            font-size: 12px;
+            color: rgba(255,255,255,0.85);
+            min-height: 16px;
+        }
+        .status-msg.error {
+            color: #ffb0b0;
+        }
         .chat-container {
             padding: 20px;
             height: 500px;
@@ -135,10 +186,18 @@
                 <select id="schema">
                     <option value="">-- Pilih Schema --</option>
                     <!-- Schema options will be populated from Neon -->
-                    <option value="public">public</option>
-                    <option value="production">production</option>
-                    <option value="staging">staging</option>
                 </select>
+                <div class="status-msg" id="schemaStatus"></div>
+            </div>
+            <div class="settings">
+                <label>API Key Gemini (opsional, kalau kosong pakai yang di Vercel):</label>
+                <input id="geminiKey" type="password" placeholder="Masukkan API key Gemini">
+                <div class="row">
+                    <input id="geminiModel" type="text" placeholder="Model, mis. gemini-2.0-flash" list="modelList">
+                    <datalist id="modelList"></datalist>
+                </div>
+                <button id="checkGeminiBtn" onclick="checkGemini()">Cek Gemini</button>
+                <div class="status-msg" id="geminiStatus"></div>
             </div>
         </div>
         
@@ -159,27 +218,119 @@
         let messages = [];
         let isLoading = false;
 
+        const GEMINI_MODELS = [
+            'gemini-2.0-flash',
+            'gemini-2.0-flash-lite',
+            'gemini-2.0-pro',
+            'gemini-1.5-flash',
+            'gemini-1.5-pro'
+        ];
+
         // Load schema options from Neon database
         async function loadSchemas() {
+            const select = document.getElementById('schema');
+            const status = document.getElementById('schemaStatus');
+
+            // Reset ke pilihan default sementara
+            while (select.options.length > 1) {
+                select.remove(1);
+            }
+            status.textContent = '';
+            status.classList.remove('error');
+
             try {
                 const response = await fetch('/api/schemas');
-                const data = await response.json();
-                const select = document.getElementById('schema');
-                
-                // Clear existing options except the first one
-                while (select.options.length > 1) {
-                    select.remove(1);
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
                 }
-                
-                // Add schema options from database
-                data.schemas.forEach(schema => {
+                const data = await response.json();
+                if (data.schemas && data.schemas.length) {
+                    data.schemas.forEach(schema => {
+                        const option = document.createElement('option');
+                        option.value = schema;
+                        option.textContent = schema;
+                        select.appendChild(option);
+                    });
+                } else {
+                    status.textContent = 'Tidak ada schema yang ditemukan di database.';
+                }
+            } catch (error) {
+                status.textContent = 'Gagal memuat schema: ' + error.message;
+                status.classList.add('error');
+            }
+        }
+
+        // Load model list dari Gemini
+        async function loadModels() {
+            const datalist = document.getElementById('modelList');
+            datalist.innerHTML = '';
+
+            try {
+                const response = await fetch('/api/models');
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                const data = await response.json();
+                const models = data.models || [];
+                if (!models.length) {
+                    throw new Error('Tidak ada model yang dikembalikan');
+                }
+                models.forEach(m => {
                     const option = document.createElement('option');
-                    option.value = schema;
-                    option.textContent = schema;
-                    select.appendChild(option);
+                    option.value = m;
+                    datalist.appendChild(option);
                 });
             } catch (error) {
-                console.error('Failed to load schemas:', error);
+                // Fallback ke daftar statis
+                GEMINI_MODELS.forEach(m => {
+                    const option = document.createElement('option');
+                    option.value = m;
+                    datalist.appendChild(option);
+                });
+            }
+        }
+
+        // Check Gemini connection pakai key yang diinput user
+        async function checkGemini() {
+            const key = document.getElementById('geminiKey').value.trim();
+            const status = document.getElementById('geminiStatus');
+
+            if (!key) {
+                status.textContent = 'Masukkan API key Gemini dulu.';
+                status.classList.add('error');
+                return;
+            }
+
+            isLoading = true;
+            status.textContent = 'Mencoba koneksi ke Gemini...';
+            status.classList.remove('error');
+
+            try {
+                const response = await fetch('/api/models', {
+                    headers: { 'X-Gemini-Key': key }
+                });
+                const data = await response.json();
+
+                if (data.error) {
+                    status.textContent = 'Gagal: ' + data.error;
+                    status.classList.add('error');
+                } else {
+                    const models = data.models || [];
+                    status.textContent = `OK — ${models.length} model ditemukan.`;
+                    // Jika berhasil, isi ulang datalist pakai model asli
+                    const datalist = document.getElementById('modelList');
+                    datalist.innerHTML = '';
+                    models.forEach(m => {
+                        const option = document.createElement('option');
+                        option.value = m;
+                        datalist.appendChild(option);
+                    });
+                }
+            } catch (error) {
+                status.textContent = 'Gagal: ' + error.message;
+                status.classList.add('error');
+            } finally {
+                isLoading = false;
             }
         }
 
@@ -200,17 +351,25 @@
             addMessage('bot', '⏳ Memproses...');
             
             try {
-                // Send to API
+                const keyInput = document.getElementById('geminiKey');
+                const modelInput = document.getElementById('geminiModel');
+
+                const headers = {
+                    'Content-Type': 'application/json',
+                };
+                if (keyInput.value.trim()) {
+                    headers['X-Gemini-Key'] = keyInput.value.trim();
+                }
+
                 const response = await fetch('/api/chat', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
+                    headers,
                     body: JSON.stringify({
                         messages: [
                             { role: 'user', content: message }
                         ],
-                        schema: document.getElementById('schema').value
+                        schema: document.getElementById('schema').value,
+                        model: modelInput.value.trim() || 'gemini-2.0-flash'
                     })
                 });
                 
@@ -265,6 +424,7 @@
 
         // Initialize
         loadSchemas();
+        loadModels();
     </script>
 </body>
 </html>

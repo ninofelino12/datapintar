@@ -19,6 +19,7 @@ type Message struct {
 type ChatRequest struct {
 	Messages []Message `json:"messages"`
 	Schema   string    `json:"schema"`
+	Model   string    `json:"model"`
 }
 
 type ChatResponse struct {
@@ -27,6 +28,28 @@ type ChatResponse struct {
 
 type SchemasResponse struct {
 	Schemas []string `json:"schemas"`
+}
+
+type ModelsResponse struct {
+	Models []string `json:"models"`
+	Error  string    `json:"error,omitempty"`
+}
+
+func apiKeyFromRequest(r *http.Request) string {
+	if key := r.Header.Get("X-Gemini-Key"); key != "" {
+		return key
+	}
+	if key := r.URL.Query().Get("apiKey"); key != "" {
+		return key
+	}
+	return ""
+}
+
+func geminiClientForRequest(r *http.Request) (*genai.Client, error) {
+	if key := apiKeyFromRequest(r); key != "" {
+		return genai.NewClient(r.Context(), &genai.ClientConfig{APIKey: key})
+	}
+	return genai.NewClient(r.Context(), &genai.ClientConfig{APIKey: os.Getenv("GEMINI_API_KEY")})
 }
 
 func HandleChat(w http.ResponseWriter, r *http.Request) {
@@ -38,15 +61,7 @@ func HandleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	apiKey := os.Getenv("GEMINI_API_KEY")
-	if apiKey == "" {
-		json.NewEncoder(w).Encode(ChatResponse{
-			Reply: "GEMINI_API_KEY not configured",
-		})
-		return
-	}
-
-	client, err := genai.NewClient(r.Context(), &genai.ClientConfig{APIKey: apiKey})
+	client, err := geminiClientForRequest(r)
 	if err != nil {
 		json.NewEncoder(w).Encode(ChatResponse{
 			Reply: fmt.Sprintf("Gemini initialization error: %v", err),
@@ -55,7 +70,11 @@ func HandleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	defer client.Close()
 
-	model := client.Model("gemini-2.0-flash")
+	modelName := req.Model
+	if modelName == "" {
+		modelName = "gemini-2.0-flash"
+	}
+	model := client.Model(modelName)
 
 	prompt := ""
 	for _, msg := range req.Messages {
@@ -116,5 +135,39 @@ func HandleSchemas(w http.ResponseWriter, r *http.Request) {
 
 	json.NewEncoder(w).Encode(SchemasResponse{
 		Schemas: schemas,
+	})
+}
+
+func HandleModels(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	client, err := geminiClientForRequest(r)
+	if err != nil {
+		json.NewEncoder(w).Encode(ModelsResponse{
+			Error: fmt.Sprintf("Gemini initialization error: %v", err),
+		})
+		return
+	}
+	defer client.Close()
+
+	list, err := client.Models.List(r.Context())
+	if err != nil {
+		json.NewEncoder(w).Encode(ModelsResponse{
+			Error: fmt.Sprintf("Failed to list models: %v", err),
+		})
+		return
+	}
+
+	models := []string{}
+	for {
+		m, err := list.Next()
+		if err != nil || m == nil {
+			break
+		}
+		models = append(models, m.Name)
+	}
+
+	json.NewEncoder(w).Encode(ModelsResponse{
+		Models: models,
 	})
 }
