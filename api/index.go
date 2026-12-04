@@ -255,3 +255,32 @@ func HandleModels(w http.ResponseWriter, r *http.Request) {
 		Models: models,
 	})
 }
+
+func Handler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	path := r.URL.Path
+	if !strings.HasPrefix(path, "/api/") {
+		http.NotFound(w, r)
+		return
+	}
+
+	switch {
+	case path == "/api/schemas":
+		HandleSchemas(w, r)
+	case path == "/api/chat":
+		if r.Method != http.MethodPost {
+			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
+		HandleChat(w, r)
+	case path == "/api/models":
+		if r.Method != http.MethodGet {
+			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
+		HandleModels(w, r)
+	default:
+		http.NotFound(w, r)
+	}
+}
