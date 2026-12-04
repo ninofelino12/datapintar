@@ -909,7 +909,7 @@ func schemaReply(parts []string, schema string) CommandReply {
 	return CommandReply{
 		Kind:  "text",
 		Title: "Schema tidak dikenal",
-		Text:  fmt.Sprintf("Schema '%s' tidak dikenal. Schema yang tersedia: %s", sName, strings.Join(schemas, ", ")),
+		Text:  fmt.Sprintf("Schema '%s' tidak dikenal. Schema yang tersedia: %s. (diperoleh: %d schema)", sName, strings.Join(schemas, ", "), len(schemas)),
 	}
 }
 
