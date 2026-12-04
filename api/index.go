@@ -812,6 +812,13 @@ func schemasReply() CommandReply {
 		}
 	}
 	defer db.Close()
+	if err := db.Ping(); err != nil {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Gagal koneksi",
+			Text:  fmt.Sprintf("Gagal terhubung ke database: %v", err),
+		}
+	}
 	schemas, err := commandSchemaList(db)
 	if err != nil || len(schemas) == 0 {
 		return CommandReply{
@@ -868,6 +875,13 @@ func schemaReply(parts []string, schema string) CommandReply {
 		}
 	}
 	defer db.Close()
+	if err := db.Ping(); err != nil {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Gagal koneksi",
+			Text:  fmt.Sprintf("Gagal terhubung ke database: %v", err),
+		}
+	}
 	schemas, err := commandSchemaList(db)
 	if err != nil || len(schemas) == 0 {
 		return CommandReply{
