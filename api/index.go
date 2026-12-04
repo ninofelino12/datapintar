@@ -883,7 +883,14 @@ func schemaReply(parts []string, schema string) CommandReply {
 		}
 	}
 	schemas, err := commandSchemaList(db)
-	if err != nil || len(schemas) == 0 {
+	if err != nil {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Gagal membaca schema",
+			Text:  fmt.Sprintf("Gagal membaca daftar schema: %v", err),
+		}
+	}
+	if len(schemas) == 0 {
 		return CommandReply{
 			Kind:  "text",
 			Title: "Schema tidak tersedia",
