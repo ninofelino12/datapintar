@@ -641,7 +641,7 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
 			return
 		}
-		schemasHandler(w, r)
+		commandHandler(w, r)
 	case path == "/api/tables":
 		if r.Method != http.MethodGet {
 			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
@@ -665,7 +665,7 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
 			return
 		}
-		modelsHandler(w, r)
+		commandHandler(w, r)
 	case path == "/api/init-ai-logger":
 		if r.Method != http.MethodGet {
 			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
@@ -701,7 +701,7 @@ func chatHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if strings.HasPrefix(strings.TrimSpace(firstUserContent), "/") {
-		commandReply := handleCommand(firstUserContent, req.Schema)
+		commandReply := resolveCommandReply(firstUserContent, req.Schema)
 		renderCommandReply(w, commandReply)
 		return
 	}
@@ -790,6 +790,87 @@ func helpReply(schemas []string, dbURL string) CommandReply {
 }
 
 // ---------- commandHandler ----------
+
+
+
+func resolveCommandReply(command string, schema string) CommandReply {
+	raw := strings.TrimSpace(command)
+	parts := strings.Fields(raw)
+	if len(parts) == 0 {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Perintah kosong",
+			Text:  "Perintah tidak boleh kosong.",
+		}
+	}
+	switch strings.ToLower(parts[0]) {
+	case "/bantuan", "/help":
+		return cmdReplyHelp()
+	case "/schemas":
+		return cmdReplySchemas()
+	case "/schema":
+		return cmdReplySchema(parts, schema)
+	case "/tabel", "/tables":
+		return commandTablesResult(schema)
+	case "/ddl", "/describe":
+		if len(parts) < 2 {
+			return CommandReply{
+				Kind:  "text",
+				Title: "Nama tabel wajib diisi",
+				Text:  fmt.Sprintf("Gunakan: /deskripsi <nama_tabel>\\nContoh: /deskripsi nama_tabel\\nAtau: /ddl <nama_tabel>\\nMenggunakan teks setelah perintah sebagai nama tabel.", ),
+			}
+		}
+		tableName := strings.TrimSpace(strings.Join(parts[1:], " "))
+		if tableName == "" {
+			return CommandReply{
+				Kind:  "text",
+				Title: "Nama tabel wajib diisi",
+				Text:  "Mohon tuliskan nama tabel setelah /deskripsi.",
+			}
+		}
+		return commandDescribeResult(tableName)
+	case "/baris", "/rows":
+		if len(parts) < 2 {
+			return CommandReply{
+				Kind:  "text",
+				Title: "Nama tabel wajib diisi",
+				Text:  fmt.Sprintf("Gunakan: /baris <nama_tabel>\\nContoh: /baris nama_tabel\\nMenggunakan teks setelah perintah sebagai nama tabel.", ),
+			}
+		}
+		tableName := strings.TrimSpace(strings.Join(parts[1:], " "))
+		if tableName == "" {
+			return CommandReply{
+				Kind:  "text",
+				Title: "Nama tabel wajib diisi",
+				Text:  "Mohon tuliskan nama tabel setelah /baris.",
+			}
+		}
+		return commandRowsResult(tableName, 20)
+	case "/count":
+		if len(parts) < 2 {
+			return CommandReply{
+				Kind:  "text",
+				Title: "Nama tabel wajib diisi",
+				Text:  "Gunakan: /count <nama_tabel>\\nContoh: /count nama_tabel",
+			}
+		}
+		tableName := strings.TrimSpace(strings.Join(parts[1:], " "))
+		if tableName == "" {
+			return CommandReply{
+				Kind:  "text",
+				Title: "Nama tabel wajib diisi",
+				Text:  "Mohon tuliskan nama tabel setelah /count.",
+			}
+		}
+		return commandCountResult(tableName)
+	default:
+		return CommandReply{
+			Kind:  "text",
+			Title: "Perintah tidak dikenal",
+			Text:  fmt.Sprintf("Perintah '%s' tidak dikenal. Ketik '/bantuan' untuk melihat daftar perintah.", parts[0]),
+		}
+	}
+}
 
 func commandHandler(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -1055,6 +1136,7 @@ func handleCmdDescribe(w http.ResponseWriter, r *http.Request, parts []string, r
 			Kind:  "text",
 			Title: "Nama tabel wajib diisi",
 			Text:  fmt.Sprintf("Gunakan: /deskripsi <nama_tabel>\nContoh: /deskripsi nama_tabel\nAtau: /ddl <nama_tabel>\nMenggunakan teks setelah perintah sebagai nama tabel.",
+			),
 		})
 		return
 	}
@@ -1159,6 +1241,7 @@ func handleCmdRows(w http.ResponseWriter, r *http.Request, parts []string, raw s
 			Kind:  "text",
 			Title: "Nama tabel wajib diisi",
 			Text:  fmt.Sprintf("Gunakan: /baris <nama_tabel>\nContoh: /baris nama_tabel\nMenggunakan teks setelah perintah sebagai nama tabel.",
+			),
 		})
 		return
 	}
@@ -1311,120 +1394,8 @@ func commandCountResult(tableName string) CommandReply {
 		Text:  fmt.Sprintf("Tabel '%s' memiliki %d baris.", tableName, count),
 	}
 }
-			Text:  fmt.Sprintf("Gagal terhubung ke database: %v", err),
-		}
-	}
-	defer db.Close()
 
-	cols, rows, err := commandTableRows(db, schema, tableName, limit)
-	if err != nil {
-		return CommandReply{
-			Kind:  "text",
-			Title: "Gagal membaca baris",
-			Text:  fmt.Sprintf("Gagal membaca baris: %v", err),
-		}
-	}
-
-	if len(cols) == 0 {
-		return CommandReply{
-			Kind:  "text",
-			Title: fmt.Sprintf("Tabel '%s' tidak dikenal", tableName),
-			Text:  fmt.Sprintf("Tabel '%s' tidak ditemukan atau tidak memiliki kolom.", tableName),
-		}
-	}
-
-	if len(rows) == 0 {
-		return CommandReply{
-			Kind:  "text",
-			Title: fmt.Sprintf("Tidak ada baris di '%s'", tableName),
-			Text:  fmt.Sprintf("Tabel '%s' kosong.", tableName),
-		}
-	}
-
-	return CommandReply{
-		Kind:    "table",
-		Title:   fmt.Sprintf("Sampel baris dari tabel '%s' (%s)", tableName, schema),
-		Columns: cols,
-		Rows:    rows,
-	}
-}
-
-func handleCmdCount(w http.ResponseWriter, r *http.Request, parts []string) {
-	if len(parts) < 2 {
-		renderCommandReply(w, CommandReply{
-			Kind:  "text",
-			Title: "Nama tabel wajib diisi",
-			Text:  "Gunakan: /count <nama_tabel>\nContoh: /count nama_tabel",
-		})
-		return
-	}
-
-	tableName := strings.TrimSpace(strings.Join(parts[1:], " "))
-	if tableName == "" {
-		renderCommandReply(w, CommandReply{
-			Kind:  "text",
-			Title: "Nama tabel wajib diisi",
-			Text:  "Mohon tuliskan nama tabel setelah /count.",
-		})
-		return
-	}
-
-	renderCommandReply(w, commandCountResult(tableName))
-}
-
-func commandCountResult(tableName string) CommandReply {
-	schema := "public"
-	if idx := strings.Index(tableName, "."); idx > 0 {
-		schema = tableName[:idx]
-		tableName = tableName[idx+1:]
-	}
-
-	dbURL := os.Getenv("NEON_DATABASE_URL")
-	if dbURL == "" {
-		return CommandReply{
-			Kind:  "text",
-			Title: "Database tidak tersedia",
-			Text:  "NEON_DATABASE_URL belum dikonfigurasi.",
-			Error: "NEON_DATABASE_URL not configured",
-		}
-	}
-
-	db, err := sql.Open("postgres", dbURL)
-	if err != nil {
-		return CommandReply{
-			Kind:  "text",
-			Title: "Gagal koneksi",
-			Text:  fmt.Sprintf("Gagal terhubung ke database: %v", err),
-		}
-	}
-	defer db.Close()
-
-	qSchema, okSchema := quoteIdentifier(schema)
-	qTable, okTable := quoteIdentifier(tableName)
-	if !okSchema || !okTable {
-		return CommandReply{
-			Kind:  "text",
-			Title: "Nama tabel tidak valid",
-			Text:  fmt.Sprintf("'%s' bukan nama tabel yang valid.", tableName),
-		}
-	}
-
-	var count int64
-	if err := db.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM %s.%s", qSchema, qTable)).Scan(&count); err != nil {
-		return CommandReply{
-			Kind:  "text",
-			Title: "Gagal menghitung",
-			Text:  fmt.Sprintf("Gagal menghitung baris: %v", err),
-		}
-	}
-
-	return CommandReply{
-		Kind:  "text",
-		Title: fmt.Sprintf("Jumlah baris tabel '%s'", tableName),
-		Text:  fmt.Sprintf("Tabel '%s' memiliki %d baris.", tableName, count),
-	}
-}
-
+// ---------- chatRowsHandler ----------
 // ---------- chatRowsHandler ----------
 
 func ensureChatTable(db *sql.DB) error {
@@ -1781,446 +1752,5 @@ func tablesHandler(w http.ResponseWriter, r *http.Request) {
 		Tables: tables,
 	})
 }
-		}
-	}
 
-	return CommandReply{
-		Kind:    "table",
-		Title:   fmt.Sprintf("Sampel baris dari tabel '%s' (%s)", tableName, schema),
-		Columns: cols,
-		Rows:    rows,
-	}
-}
-
-func handleCmdCount(w http.ResponseWriter, r *http.Request, parts []string) {
-	if len(parts) < 2 {
-		renderCommandReply(w, CommandReply{
-			Kind:  "text",
-			Title: "Nama tabel wajib diisi",
-			Text:  "Gunakan: /count <nama_tabel>\nContoh: /count nama_tabel",
-		})
-		return
-	}
-
-	tableName := strings.TrimSpace(strings.Join(parts[1:], " "))
-	if tableName == "" {
-		renderCommandReply(w, CommandReply{
-			Kind:  "text",
-			Title: "Nama tabel wajib diisi",
-			Text:  "Mohon tuliskan nama tabel setelah /count.",
-		})
-		return
-	}
-
-	renderCommandReply(w, commandCountResult(tableName))
-}
-
-func commandCountResult(tableName string) CommandReply {
-	schema := "public"
-	if idx := strings.Index(tableName, "."); idx > 0 {
-		schema = tableName[:idx]
-		tableName = tableName[idx+1:]
-	}
-
-	dbURL := os.Getenv("NEON_DATABASE_URL")
-	if dbURL == "" {
-		return CommandReply{
-			Kind:  "text",
-			Title: "Database tidak tersedia",
-			Text:  "NEON_DATABASE_URL belum dikonfigurasi.",
-			Error: "NEON_DATABASE_URL not configured",
-		}
-	}
-
-	db, err := sql.Open("postgres", dbURL)
-	if err != nil {
-		return CommandReply{
-			Kind:  "text",
-			Title: "Gagal koneksi",
-			Text:  fmt.Sprintf("Gagal terhubung ke database: %v", err),
-		}
-	}
-	defer db.Close()
-
-	qSchema, okSchema := quoteIdentifier(schema)
-	qTable, okTable := quoteIdentifier(tableName)
-	if !okSchema || !okTable {
-		return CommandReply{
-			Kind:  "text",
-			Title: "Nama tabel tidak valid",
-			Text:  fmt.Sprintf("'%s' bukan nama tabel yang valid.", tableName),
-		}
-	}
-
-	var count int64
-	if err := db.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM %s.%s", qSchema, qTable)).Scan(&count); err != nil {
-		return CommandReply{
-			Kind:  "text",
-			Title: "Gagal menghitung",
-			Text:  fmt.Sprintf("Gagal menghitung baris: %v", err),
-		}
-	}
-
-	return CommandReply{
-		Kind:  "text",
-		Title: fmt.Sprintf("Jumlah baris tabel '%s'", tableName),
-		Text:  fmt.Sprintf("Tabel '%s' memiliki %d baris.", tableName, count),
-	}
-}
-
-// ---------- chatRowsHandler ----------
-
-func ensureChatTable(db *sql.DB) error {
-	qSchema, ok := quoteIdentifier("public")
-	if !ok {
-		return fmt.Errorf("nama schema tidak valid")
-	}
-
-	_, err := db.Exec(fmt.Sprintf(
-		"CREATE TABLE IF NOT EXISTS %s.chat ("+
-			"id SERIAL PRIMARY KEY, "+
-			"role TEXT NOT NULL, "+
-			"content TEXT NOT NULL, "+
-			"created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"+
-		")",
-		qSchema,
-	))
-	return err
-}
-
-func chatRowsHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	dbURL := os.Getenv("NEON_DATABASE_URL")
-	if dbURL == "" {
-		json.NewEncoder(w).Encode(ChatRowsResponse{
-			Error:  "NEON_DATABASE_URL not configured",
-			Detail: "Set NEON_DATABASE_URL di Vercel Environment Variables",
-		})
-		return
-	}
-
-	db, err := sql.Open("postgres", dbURL)
-	if err != nil {
-		json.NewEncoder(w).Encode(ChatRowsResponse{
-			Error:  "Failed to connect to database",
-			Detail: fmt.Sprintf("koneksi gagal: %v", err),
-		})
-		return
-	}
-	defer db.Close()
-
-	if err := ensureChatTable(db); err != nil {
-		json.NewEncoder(w).Encode(ChatRowsResponse{
-			Error:  "Failed to prepare table",
-			Detail: fmt.Sprintf("prepare tabel gagal: %v", err),
-		})
-		return
-	}
-
-	switch r.Method {
-	case http.MethodPost:
-		var req ChatRowRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Error:  "invalid request",
-				Detail: "body JSON tidak valid",
-			})
-			return
-		}
-
-		if req.Role == "" || req.Content == "" {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Error:  "invalid request",
-				Detail: "role dan content wajib diisi",
-			})
-			return
-		}
-
-		qSchema, okSchema := quoteIdentifier("public")
-		qTable, okTable := quoteIdentifier("chat")
-		if !okSchema || !okTable {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Error:  "invalid table name",
-				Detail: "nama tabel tidak valid",
-			})
-			return
-		}
-
-		res, err := db.Exec(fmt.Sprintf(
-			"INSERT INTO %s.%s (role, content) VALUES ($1, $2) RETURNING id, role, content, created_at",
-			qSchema, qTable,
-		), req.Role, req.Content)
-		if err != nil {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Error:  "Failed to insert row",
-				Detail: fmt.Sprintf("insert gagal: %v", err),
-			})
-			return
-		}
-
-		row := ChatRow{}
-		var createdAt time.Time
-		var lastID int
-		res.LastInsertId()
-		err = db.QueryRow(fmt.Sprintf(
-			"SELECT id, role, content, created_at FROM %s.%s WHERE id = currval(pg_get_serial_sequence('%s.%s','id'))",
-			qSchema, qTable, qSchema, qTable,
-		)).Scan(&lastID, &row.Role, &row.Content, &createdAt)
-		if err != nil {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Error:  "Failed to read inserted row",
-				Detail: fmt.Sprintf("baca baris gagal: %v", err),
-			})
-			return
-		}
-		row.ID = lastID
-		row.CreatedAt = createdAt
-
-		json.NewEncoder(w).Encode(ChatRowsResponse{
-			Rows: []ChatRow{row},
-		})
-		return
-
-	case http.MethodGet:
-		schema := r.URL.Query().Get("schema")
-		if schema == "" {
-			schema = "public"
-		}
-		qSchema, okSchema := quoteIdentifier(schema)
-		if !okSchema {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Error:  "invalid schema",
-				Detail: "nama schema tidak valid",
-			})
-			return
-		}
-
-		qTable, okTable := quoteIdentifier("chat")
-		if !okTable {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Error:  "invalid table name",
-				Detail: "nama tabel tidak valid",
-			})
-			return
-		}
-
-		orderBy := "ORDER BY created_at DESC"
-		query := fmt.Sprintf("SELECT id, role, content, created_at FROM %s.%s %s", qSchema, qTable, orderBy)
-
-		rows, err := db.Query(query)
-		if err != nil {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Error:  "Failed to query rows",
-				Detail: fmt.Sprintf("query gagal: %v", err),
-			})
-			return
-		}
-		defer rows.Close()
-
-		out := []ChatRow{}
-		for rows.Next() {
-			var row ChatRow
-			if err := rows.Scan(&row.ID, &row.Role, &row.Content, &row.CreatedAt); err != nil {
-				continue
-			}
-			out = append(out, row)
-		}
-
-		if len(out) == 0 {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Detail: "Tidak ada baris di tabel chat",
-			})
-			return
-		}
-
-		json.NewEncoder(w).Encode(ChatRowsResponse{
-			Rows: out,
-		})
-		return
-
-	case http.MethodDelete:
-		qSchemaDel, okSchemaDel := quoteIdentifier("public")
-		qTableDel, okTableDel := quoteIdentifier("chat")
-		if !okSchemaDel || !okTableDel {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Error:  "invalid table name",
-				Detail: "nama tabel tidak valid",
-			})
-			return
-		}
-
-		rowsDel, err := db.Query(fmt.Sprintf("SELECT id FROM %s.%s ORDER BY id DESC LIMIT 1", qSchemaDel, qTableDel))
-		if err != nil {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Error:  "Failed to find row to delete",
-				Detail: fmt.Sprintf("query gagal: %v", err),
-			})
-			return
-		}
-		defer rowsDel.Close()
-
-		var lastID int
-		if rowsDel.Next() {
-			if err := rowsDel.Scan(&lastID); err != nil {
-				json.NewEncoder(w).Encode(ChatRowsResponse{
-					Error:  "Failed to read row id",
-					Detail: fmt.Sprintf("baca id gagal: %v", err),
-				})
-				return
-			}
-		}
-
-		if lastID == 0 {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Detail: "Tidak ada baris untuk dihapus",
-			})
-			return
-		}
-
-		resDel, err := db.Exec(fmt.Sprintf("DELETE FROM %s.%s WHERE id = $1", qSchemaDel, qTableDel), lastID)
-		if err != nil {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Error:  "Failed to delete row",
-				Detail: fmt.Sprintf("hapus gagal: %v", err),
-			})
-			return
-		}
-		n, _ := resDel.RowsAffected()
-		if n == 0 {
-			json.NewEncoder(w).Encode(ChatRowsResponse{
-				Detail: "Tidak ada baris yang dihapus",
-			})
-			return
-		}
-
-		json.NewEncoder(w).Encode(ChatRowsResponse{
-			Detail: fmt.Sprintf("Baris dengan id %d dihapus", lastID),
-		})
-		return
-
-	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
-		return
-	}
-}
-
-// ---------- tablesHandler ----------
-
-func tablesHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	dbURL := os.Getenv("NEON_DATABASE_URL")
-	if dbURL == "" {
-		json.NewEncoder(w).Encode(TablesResponse{
-			Error:    "NEON_DATABASE_URL not configured",
-			Detail:   "Set NEON_DATABASE_URL di Vercel Environment Variables",
-		})
-		return
-	}
-
-	schema := r.URL.Query().Get("schema")
-	if schema == "" {
-		schema = "public"
-	}
-
-	db, err := sql.Open("postgres", dbURL)
-	if err != nil {
-		json.NewEncoder(w).Encode(TablesResponse{
-			Error:  "Failed to connect to database",
-			Detail: fmt.Sprintf("koneksi gagal: %v", err),
-		})
-		return
-	}
-	defer db.Close()
-
-	tableRows, err := db.Query(
-		"SELECT table_name FROM information_schema.tables "+
-			"WHERE table_schema = $1 AND table_type = 'BASE TABLE' ORDER BY table_name",
-		schema,
-	)
-	if err != nil {
-		json.NewEncoder(w).Encode(TablesResponse{
-			Error:  "Failed to query tables",
-			Detail: fmt.Sprintf("query gagal: %v", err),
-		})
-		return
-	}
-	defer tableRows.Close()
-
-	var tables []TableInfo
-	for tableRows.Next() {
-		var tableName string
-		if err := tableRows.Scan(&tableName); err != nil {
-			continue
-		}
-
-		cols, err := db.Query(
-			"SELECT column_name FROM information_schema.columns "+
-				"WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position",
-			schema, tableName,
-		)
-		if err != nil {
-			continue
-		}
-		defer cols.Close()
-
-		var columns []string
-		for cols.Next() {
-			var colName string
-			if err := cols.Scan(&colName); err != nil {
-				continue
-			}
-			columns = append(columns, colName)
-		}
-
-		qSchema, okSchema := quoteIdentifier(schema)
-		qTable, okTable := quoteIdentifier(tableName)
-		if !okSchema || !okTable {
-			continue
-		}
-		rows, err := db.Query(fmt.Sprintf("SELECT * FROM %s.%s LIMIT 10", qSchema, qTable))
-		if err != nil {
-			continue
-		}
-		defer rows.Close()
-
-		var tableRows2 []map[string]any
-		colsNames, err := rows.Columns()
-		if err != nil {
-			continue
-		}
-
-		values := make([]interface{}, len(colsNames))
-		ptrs := make([]interface{}, len(colsNames))
-		for i := range values {
-			ptrs[i] = &values[i]
-		}
-
-		for rows.Next() {
-			if err := rows.Scan(ptrs...); err != nil {
-				continue
-			}
-			row := make(map[string]any)
-			for i, col := range colsNames {
-				var v interface{}
-				if values[i] != nil {
-					v = values[i]
-				}
-				row[col] = v
-			}
-			tableRows2 = append(tableRows2, row)
-		}
-
-		tables = append(tables, TableInfo{
-			Name:    tableName,
-			Columns: columns,
-			Rows:    tableRows2,
-		})
-	}
-
-	json.NewEncoder(w).Encode(TablesResponse{
-		Tables: tables,
-	})
-}
 
