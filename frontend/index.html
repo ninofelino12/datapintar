@@ -200,14 +200,35 @@
                 <div class="status-msg" id="schemaStatus"></div>
             </div>
             <div class="settings">
-                <label>API Key Gemini (opsional, kalau kosong pakai yang di Vercel):</label>
-                <input id="geminiKey" type="password" placeholder="Masukkan API key Gemini">
-                <div class="row">
-                    <input id="geminiModel" type="text" placeholder="Model, mis. gemini-2.0-flash" list="modelList">
-                    <datalist id="modelList"></datalist>
+                <div class="settings-row">
+                    <div class="field">
+                        <label for="geminiKey">API Key Gemini (opsional, kalau kosong pakai yang di Vercel):</label>
+                        <div class="key-input-row">
+                            <input id="geminiKey" type="password" placeholder="Masukkan API key Gemini">
+                            <button id="toggleKeyBtn" type="button" class="icon-btn" title="Lihat/Msembunyikan API key">👁️</button>
+                            <button id="saveKeyBtn" type="button" class="icon-btn" title="Simpan API key di perangkat ini">💾</button>
+                        </div>
+                        <div class="status-msg" id="geminiStatus"></div>
+                    </div>
+                    <div class="field">
+                        <div class="link-row">
+                            <a id="aiStudioLink" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">
+                                🔑 Kelola API key Gemini di Google AI Studio
+                            </a>
+                        </div>
+                        <div class="key-actions">
+                            <button id="checkGeminiBtn" type="button">Cek Gemini</button>
+                            <button id="clearKeyBtn" type="button" class="secondary">Hapus key ini</button>
+                        </div>
+                    </div>
                 </div>
-                <button id="checkGeminiBtn" onclick="checkGemini()">Cek Gemini</button>
-                <div class="status-msg" id="geminiStatus"></div>
+                <div class="settings-row">
+                    <div class="field">
+                        <label for="geminiModel">Model</label>
+                        <input id="geminiModel" type="text" placeholder="Model, mis. gemini-2.0-flash" list="modelList">
+                        <datalist id="modelList"></datalist>
+                    </div>
+                </div>
             </div>
         </div>
         
