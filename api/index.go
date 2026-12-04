@@ -206,7 +206,7 @@ func chatHandler(w http.ResponseWriter, r *http.Request) {
 
 	modelName := req.Model
 	if modelName == "" {
-		modelName = "gemini-3.8-flash"
+		modelName = "gemini-3.6-flash"
 	}
 
 	prompt := ""
