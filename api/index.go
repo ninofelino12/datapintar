@@ -512,7 +512,7 @@ func commandTableRows(db *sql.DB, schema, table string, limit int) ([]CommandCol
 			continue
 		}
 		cells := make([]CommandCell, len(cols))
-		for i, col := range cols {
+		for i := range cols {
 			var v interface{}
 			if values[i] != nil {
 				v = values[i]
@@ -793,6 +793,71 @@ func helpReply(schemas []string, dbURL string) CommandReply {
 
 
 
+
+func schemasReply() CommandReply {
+	schemas, err := commandSchemaList(nil)
+	if err != nil || len(schemas) == 0 {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Schema tidak tersedia",
+			Text:  "Tidak ada schema yang ditemukan atau database tidak tersedia.",
+		}
+	}
+	var b strings.Builder
+	b.WriteString("Schema yang tersedia:\n")
+	for i, s := range schemas {
+		if i > 0 {
+			b.WriteString(", \n")
+		}
+		b.WriteString(s)
+	}
+	return CommandReply{
+		Kind: "text",
+		Title: "Daftar schema",
+		Text:  b.String(),
+	}
+}
+
+func schemaReply(parts []string, schema string) CommandReply {
+	if len(parts) < 2 {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Nama schema wajib diisi",
+			Text:  "Gunakan: /schema <nama_schema>\nContoh: /schema public",
+		}
+	}
+	sName := strings.TrimSpace(strings.Join(parts[1:], " "))
+	if sName == "" {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Nama schema wajib diisi",
+			Text:  "Mohon tuliskan nama schema setelah /schema.",
+		}
+	}
+	schemas, err := commandSchemaList(nil)
+	if err != nil || len(schemas) == 0 {
+		return CommandReply{
+			Kind:  "text",
+			Title: "Schema tidak tersedia",
+			Text:  "Tidak ada schema yang ditemukan atau database tidak tersedia.",
+		}
+	}
+	for _, s := range schemas {
+		if strings.EqualFold(s, sName) {
+			return CommandReply{
+				Kind:  "text",
+				Title: "Schema dipilih",
+				Text:  fmt.Sprintf("Schema '%s' dipilih.", sName),
+			}
+		}
+	}
+	return CommandReply{
+		Kind:  "text",
+		Title: "Schema tidak dikenal",
+		Text:  fmt.Sprintf("Schema '%s' tidak dikenal. Schema yang tersedia: %s", sName, strings.Join(schemas, ", ")),
+	}
+}
+
 func resolveCommandReply(command string, schema string) CommandReply {
 	raw := strings.TrimSpace(command)
 	parts := strings.Fields(raw)
@@ -805,19 +870,19 @@ func resolveCommandReply(command string, schema string) CommandReply {
 	}
 	switch strings.ToLower(parts[0]) {
 	case "/bantuan", "/help":
-		return cmdReplyHelp()
+		return helpReply(nil, "")
 	case "/schemas":
-		return cmdReplySchemas()
+		return schemasReply()
 	case "/schema":
-		return cmdReplySchema(parts, schema)
+		return schemaReply(parts, schema)
 	case "/tabel", "/tables":
 		return commandTablesResult(schema)
-	case "/ddl", "/describe":
+	case "/ddl", "/deskripsi":
 		if len(parts) < 2 {
 			return CommandReply{
 				Kind:  "text",
 				Title: "Nama tabel wajib diisi",
-				Text:  fmt.Sprintf("Gunakan: /deskripsi <nama_tabel>\\nContoh: /deskripsi nama_tabel\\nAtau: /ddl <nama_tabel>\\nMenggunakan teks setelah perintah sebagai nama tabel.", ),
+				Text:  "Gunakan: /deskripsi <nama_tabel>\nContoh: /deskripsi nama_tabel",
 			}
 		}
 		tableName := strings.TrimSpace(strings.Join(parts[1:], " "))
@@ -834,7 +899,7 @@ func resolveCommandReply(command string, schema string) CommandReply {
 			return CommandReply{
 				Kind:  "text",
 				Title: "Nama tabel wajib diisi",
-				Text:  fmt.Sprintf("Gunakan: /baris <nama_tabel>\\nContoh: /baris nama_tabel\\nMenggunakan teks setelah perintah sebagai nama tabel.", ),
+				Text:  "Gunakan: /baris <nama_tabel>\nContoh: /baris nama_tabel",
 			}
 		}
 		tableName := strings.TrimSpace(strings.Join(parts[1:], " "))
@@ -851,7 +916,7 @@ func resolveCommandReply(command string, schema string) CommandReply {
 			return CommandReply{
 				Kind:  "text",
 				Title: "Nama tabel wajib diisi",
-				Text:  "Gunakan: /count <nama_tabel>\\nContoh: /count nama_tabel",
+				Text:  "Gunakan: /count <nama_tabel>\nContoh: /count nama_tabel",
 			}
 		}
 		tableName := strings.TrimSpace(strings.Join(parts[1:], " "))
@@ -1021,16 +1086,6 @@ func handleCmdSchema(w http.ResponseWriter, r *http.Request, parts []string) {
 	}
 	defer db.Close()
 
-	qSchema, okSchema := quoteIdentifier(schema)
-	if !okSchema {
-		renderCommandReply(w, CommandReply{
-			Kind:  "text",
-			Title: "Schema tidak valid",
-			Text:  fmt.Sprintf("'%s' bukan nama schema yang valid.", schema),
-		})
-		return
-	}
-
 	if _, err := db.Exec(fmt.Sprintf("SELECT 1 FROM information_schema.schemata WHERE schema_name = $1", schema)); err != nil {
 		renderCommandReply(w, CommandReply{
 			Kind:  "text",
@@ -1181,16 +1236,6 @@ func commandDescribeResult(tableName string) CommandReply {
 		}
 	}
 	defer db.Close()
-
-	qSchema, okSchema := quoteIdentifier(schema)
-	qTable, okTable := quoteIdentifier(tableName)
-	if !okSchema || !okTable {
-		return CommandReply{
-			Kind:  "text",
-			Title: "Nama tabel tidak valid",
-			Text:  fmt.Sprintf("'%s' bukan nama tabel yang valid.", tableName),
-		}
-	}
 
 	if _, err := db.Exec(fmt.Sprintf("SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2", schema, tableName)); err != nil {
 		return CommandReply{
